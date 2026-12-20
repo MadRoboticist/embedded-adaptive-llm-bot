@@ -1,0 +1,7 @@
+torch>=2.0
+requests
+# Optional for sensors:
+# opencv-python
+# RPi.GPIO or pigpio
+# pyserial
+# gpsd-py3
