@@ -1,35 +1,38 @@
-# Embedded Adaptive Open-Weights LLM Bot (Self-Improving)
+# Embedded Adaptive Open-Weights LLM Bot
+## Self-Improving + Agentic (Temporal Planning)
 
-A small, fully open-weights language model and robotics bot for embedded Linux (Raspberry Pi, ODROID XU4, BeagleBone, Jetson TX2).
+Small open-weights model for embedded Linux (Raspberry Pi, ODROID, BeagleBone, Jetson TX2) that can:
+- Run locally with hardware-scaled size
+- Fall back to Grok on low confidence and learn
+- Fine-tune its own weights
+- Request code improvements from Grok
+- **Act as an agent with temporal planning** (observe → plan → act) toward goals
 
-## Key Features
-- **Open weights from scratch**: Custom tiny decoder-only transformer. Starts with random initialization.
-- **Hardware adaptive**: Scales model size based on detected RAM/GPU.
-- **Uncertainty-aware + Grok fallback**: Queries Grok on low confidence and learns.
-- **Self-improvement**: Can fine-tune its own weights on accumulated data, request Grok to improve its own code/architecture/training loop, and quickly re-train for new tasks.
-- **Goal**: Reach high local performance so Grok is rarely needed for the trained domain, while remaining able to adapt rapidly.
+### Agentic Mode (Physical AI step)
+```
+agent navigate to the door
+agent speak the current battery level then move forward
+```
+The agent:
+1. Observes hardware state
+2. Generates a short sequential plan (local model or Grok)
+3. Executes actions one by one via the hardware interface
+4. Replans if needed
 
-## Self-Improvement Loop
-1. Run interactive mode and use Grok for hard queries (data accumulates in `knowledge/examples.jsonl`).
-2. Type `train` to fine-tune weights on local data (saves to `models/tiny_llm.pt`).
-3. Type `improve` to let Grok propose better code for model/trainer (dry-run by default; review then apply).
-4. Type `retrain <task description>` to quickly adapt to a new task by generating data via Grok then fine-tuning.
+### Other Commands
+- `train` — fine-tune on accumulated knowledge
+- `improve` — Grok-assisted code/architecture improvement
+- `retrain <task>` — quick adaptation to a new task
 
-Success metric: local confidence stays high and Grok dependence drops for the target domain.
-
-## Quick Start
+### Quick Start
 ```bash
 git clone https://github.com/MadRoboticist/embedded-adaptive-llm-bot.git
 cd embedded-adaptive-llm-bot
 pip install -r requirements.txt
-export XAI_API_KEY=your_key   # required for learning & self-improvement
+export XAI_API_KEY=your_key
 python agent.py
 ```
 
-## Architecture Notes
-- Byte-level encoding, pure PyTorch, RMSNorm + multi-head attention.
-- Training is intentionally lightweight for embedded devices.
-- Code changes are proposed via Grok and applied with backups for safety.
+Hardware stubs are in `hardware/interface.py` — extend `observe()` and `execute()` for real sensors and motors.
 
-## License
-MIT — fully open.
+MIT — fully open weights and code.
