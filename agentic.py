@@ -1,11 +1,12 @@
 """
-Lightweight agentic layer with temporal planning for physical AI.
-Observe → Plan → Act loop with goal tracking.
+Agentic layer with temporal planning + dedicated motion planner.
 """
 import time
 from typing import List, Dict, Optional, Callable
 from grok_client import GrokClient
 from knowledge import KnowledgeBase
+from planning.motion_planner import MotionPlanner, TrajectoryPoint
+from storage.harddrive import HardDriveMemory
 
 class Action:
     def __init__(self, name: str, params: Dict = None, duration_s: float = 1.0, description: str = ""):
@@ -34,6 +35,8 @@ class AgenticLayer:
         self.grok = grok
         self.kb = kb
         self.hardware = hardware
+        self.motion = MotionPlanner()
+        self.storage = HardDriveMemory()
         self.current_goal: Optional[str] = None
         self.current_plan: Optional[TemporalPlan] = None
         self.history: List[Dict] = []
@@ -41,20 +44,21 @@ class AgenticLayer:
     def set_goal(self, goal: str):
         self.current_goal = goal
         self.current_plan = None
+        self.motion.clear_plan()
         print(f"Goal: {goal}")
+        print(self.storage.get_status())
 
     def plan(self, goal: str, observation: Dict) -> TemporalPlan:
         prompt = (
             f"Goal: {goal}\n"
             f"Observation: {observation}\n"
-            "List 3-6 concrete sequential actions to achieve the goal. "
-            "Use simple actions like: move_forward 1.0, turn 90, speak hello, observe, stop. "
-            "One action per line, numbered."
+            "List 3-6 concrete sequential high-level actions. "
+            "For motion goals include 'plan_trajectory' or 'move_to'. "
+            "One action per line."
         )
         response, conf = self.generate_fn(prompt)
         plan_text = response
         source = "local"
-
         if conf < -2.0 and self.grok and self.grok.available():
             print("Low plan confidence → Grok...")
             grok_ans = self.grok.query(prompt)
@@ -65,7 +69,7 @@ class AgenticLayer:
 
         steps = self._parse_actions(plan_text)
         plan = TemporalPlan(goal, steps, conf if source == "local" else 0.85, source)
-        print(f"Plan from {source} ({len(steps)} steps, conf={plan.confidence:.2f}):")
+        print(f"High-level plan from {source} ({len(steps)} steps):")
         for i, a in enumerate(steps, 1):
             print(f"  {i}. {a.description}")
         return plan
@@ -89,13 +93,28 @@ class AgenticLayer:
                     pass
             actions.append(Action(name, {"raw": clean}, duration, clean))
         if not actions:
-            actions.append(Action("observe", duration_s=0.5, description="observe environment"))
+            actions.append(Action("observe", duration_s=0.5, description="observe"))
         return actions[:8]
+
+    def execute_motion(self, goal_pose: Dict, observation: Dict):
+        start = observation.get("pose", {"x": 0, "y": 0, "theta": 0})
+        traj = self.motion.plan_trajectory(start, goal_pose)
+        print(f"Trajectory planned: {len(traj)} points")
+        if self.storage.available():
+            self.storage.save_trajectory(f"traj_{int(time.time())}", traj)
+
+        for _ in range(12):
+            cmd = self.motion.next_command(start, observation.get("lidar_ranges"))
+            print(f"  Motion cmd: {cmd}")
+            if cmd["mode"] == "idle":
+                break
+            time.sleep(0.15)
+        return True
 
     def step(self) -> bool:
         if not self.current_goal:
             return False
-        obs = self.hardware.observe() if self.hardware else {"time": time.time()}
+        obs = self.hardware.observe() if self.hardware else {"time": time.time(), "pose": {"x": 0, "y": 0, "theta": 0}}
         self.history.append({"obs": obs, "goal": self.current_goal})
 
         if self.current_plan is None or self.current_plan.is_complete():
@@ -103,23 +122,24 @@ class AgenticLayer:
 
         if self.current_plan.steps:
             action = self.current_plan.steps.pop(0)
-            success = True
-            if self.hardware:
-                success = self.hardware.execute(action)
+            name = action.name
+            if name in ("plan_trajectory", "move_to", "navigate"):
+                goal_pose = {"x": 2.0, "y": 1.0}
+                self.execute_motion(goal_pose, obs)
+            elif self.hardware:
+                self.hardware.execute(action)
             else:
                 print(f"  [ACT] {action.description}")
-            if not success:
-                print("Action failed — replanning next cycle")
-                self.current_plan = None
-        return not (self.current_plan and self.current_plan.is_complete() and not self.current_plan.steps)
+        return bool(self.current_plan and self.current_plan.steps)
 
-    def run(self, goal: str, max_steps: int = 8):
+    def run(self, goal: str, max_steps: int = 6):
         self.set_goal(goal)
         for i in range(max_steps):
             print(f"\n=== Cycle {i+1} ===")
-            cont = self.step()
-            if not cont or (self.current_plan and self.current_plan.is_complete()):
-                print("Goal reached or plan finished.")
+            if not self.step():
+                print("Plan complete.")
                 break
             time.sleep(0.1)
         print("Agentic execution complete.")
+        if self.storage.available() and self.kb.examples:
+            self.storage.save_knowledge_extra(self.kb.examples[-50:])
