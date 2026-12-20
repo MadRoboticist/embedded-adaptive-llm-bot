@@ -1,13 +1,16 @@
 """
-Main adaptive open-weights LLM bot.
+Main adaptive open-weights LLM bot with self-improvement.
 Starts with random weights, learns from Grok on low confidence,
-handles sensor/actuator hooks, scales to hardware.
+can fine-tune its own weights, request code improvements from Grok,
+and quickly re-train for new tasks.
 """
 import torch
 from model import TinyLLM, create_model_for_hardware
 from hardware_detector import detect_platform
 from grok_client import GrokClient
 from knowledge import KnowledgeBase
+from trainer import Trainer
+from self_improve import SelfImprover
 
 class AdaptiveBot:
     def __init__(self, conf_threshold: float = -2.5):
@@ -21,14 +24,20 @@ class AdaptiveBot:
         device = "cuda" if self.hw["has_gpu"] and torch.cuda.is_available() else "cpu"
         self.device = torch.device(device)
         self.model.to(self.device)
+        try:
+            self.model.load_state_dict(torch.load("models/tiny_llm.pt", map_location=self.device))
+            print("Loaded previous weights.")
+        except:
+            print("Starting from random initialization.")
         self.model.eval()
         n_params = sum(p.numel() for p in self.model.parameters())
-        print(f"Model: {n_params/1e6:.2f}M params on {device} (random init)")
+        print(f"Model: {n_params/1e6:.2f}M params on {device}")
 
         self.grok = GrokClient()
         self.kb = KnowledgeBase()
+        self.trainer = Trainer(self.model, self.kb, self.grok)
+        self.improver = SelfImprover(self.grok, self.kb)
         self.conf_threshold = conf_threshold
-        self.vocab_size = self.model.vocab_size
 
     def encode(self, text: str) -> torch.Tensor:
         b = text.encode("utf-8", errors="ignore")[:self.model.max_seq]
@@ -70,13 +79,26 @@ class AdaptiveBot:
         return response
 
     def run_interactive(self):
-        print("Adaptive open-weights bot ready. Type 'quit' to exit.")
+        print("Adaptive open-weights self-improving bot ready.")
+        print("Commands: train, improve, retrain <task>, quit")
         print(f"Knowledge examples: {len(self.kb.examples)}")
         while True:
             try:
                 q = input("\nYou: ").strip()
+                if not q:
+                    continue
                 if q.lower() in ("quit", "exit"):
                     break
+                if q.lower() == "train":
+                    self.trainer.train()
+                    continue
+                if q.lower() == "improve":
+                    self.improver.run_improvement_cycle()
+                    continue
+                if q.lower().startswith("retrain "):
+                    task = q[8:].strip()
+                    self.trainer.retrain_for_task(task)
+                    continue
                 ans = self.answer(q)
                 print(f"Bot: {ans}")
             except KeyboardInterrupt:

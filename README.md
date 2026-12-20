@@ -1,46 +1,35 @@
-# Embedded Adaptive Open-Weights LLM Bot
+# Embedded Adaptive Open-Weights LLM Bot (Self-Improving)
 
-A small, fully open-weights language model and robotics bot designed for embedded Linux systems (Raspberry Pi B / modern Pis, ODROID XU4, BeagleBone, Jetson TX2).
+A small, fully open-weights language model and robotics bot for embedded Linux (Raspberry Pi, ODROID XU4, BeagleBone, Jetson TX2).
 
 ## Key Features
-- **Open weights from scratch**: Custom tiny decoder-only transformer. Weights are randomly initialized (no pretrained proprietary models).
-- **Hardware adaptive**: Automatically detects RAM, CPU cores, and GPU (CUDA) and scales model size (layers, embedding dim) accordingly.
-- **Uncertainty-aware**: Generates responses while tracking token-level confidence (entropy / mean log-probability). On low confidence, queries a larger model (Grok via xAI API) and uses the answer to learn.
-- **Learning**: Stores high-quality Q&A pairs from Grok and supports on-device or offline fine-tuning of the small model.
-- **Sensor & actuator ready**: Modular interfaces for LiDAR, cameras, IMU, GPS, microphones, motors, speakers, and displays.
-- **Embedded focused**: Pure PyTorch (CPU or CUDA), lightweight dependencies, runs on ARM Linux.
+- **Open weights from scratch**: Custom tiny decoder-only transformer. Starts with random initialization.
+- **Hardware adaptive**: Scales model size based on detected RAM/GPU.
+- **Uncertainty-aware + Grok fallback**: Queries Grok on low confidence and learns.
+- **Self-improvement**: Can fine-tune its own weights on accumulated data, request Grok to improve its own code/architecture/training loop, and quickly re-train for new tasks.
+- **Goal**: Reach high local performance so Grok is rarely needed for the trained domain, while remaining able to adapt rapidly.
 
-## Supported Hardware (approximate)
-| Platform          | Typical RAM | GPU     | Suggested model size |
-|-------------------|-------------|---------|----------------------|
-| Raspberry Pi B    | 512 MB      | No      | Micro (~100k-500k params) |
-| ODROID XU4        | 2 GB        | No      | Tiny (~1-5M) |
-| BeagleBone        | 512 MB-1 GB | No      | Micro/Tiny |
-| Jetson TX2        | 8 GB        | Pascal  | Small (~10-50M) |
-| Modern Pi 4/5     | 2-8 GB      | No      | Tiny/Small |
+## Self-Improvement Loop
+1. Run interactive mode and use Grok for hard queries (data accumulates in `knowledge/examples.jsonl`).
+2. Type `train` to fine-tune weights on local data (saves to `models/tiny_llm.pt`).
+3. Type `improve` to let Grok propose better code for model/trainer (dry-run by default; review then apply).
+4. Type `retrain <task description>` to quickly adapt to a new task by generating data via Grok then fine-tuning.
+
+Success metric: local confidence stays high and Grok dependence drops for the target domain.
 
 ## Quick Start
-1. Clone this repo on your embedded device.
-2. Install dependencies: `pip install -r requirements.txt` (PyTorch for ARM available via official wheels or JetPack).
-3. Set `XAI_API_KEY` environment variable if you want Grok fallback.
-4. Run: `python agent.py`
+```bash
+git clone https://github.com/MadRoboticist/embedded-adaptive-llm-bot.git
+cd embedded-adaptive-llm-bot
+pip install -r requirements.txt
+export XAI_API_KEY=your_key   # required for learning & self-improvement
+python agent.py
+```
 
-The model starts with random weights. It will frequently query Grok until it accumulates enough training data and is fine-tuned.
-
-## Architecture
-- Decoder-only transformer with RMSNorm, multi-head attention.
-- Byte-level tokenizer (vocab=256) to minimize dependencies.
-- Confidence = average negative log-prob of generated tokens.
-- Knowledge base: JSONL of (prompt, response) pairs for few-shot or training.
-
-## Learning Loop
-1. User / sensor query arrives.
-2. Small model generates answer + confidence.
-3. If confidence < threshold → query Grok, store pair, optionally trigger short gradient step.
-4. Periodically (or on stronger host) run full fine-tune on accumulated data and update weights.
-
-## Hardware Integration
-See `hardware/` for stubs. Extend with ROS 2, pigpio, OpenCV, gpsd, etc.
+## Architecture Notes
+- Byte-level encoding, pure PyTorch, RMSNorm + multi-head attention.
+- Training is intentionally lightweight for embedded devices.
+- Code changes are proposed via Grok and applied with backups for safety.
 
 ## License
-MIT — fully open weights and code.
+MIT — fully open.
