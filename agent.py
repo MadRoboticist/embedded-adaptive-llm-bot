@@ -1,6 +1,6 @@
 """
 Main adaptive open-weights LLM bot with self-improvement and agentic mode.
-Uses optimized model generation.
+Uses optimized model generation. Python 3.5 compatible.
 """
 import torch
 from model import TinyLLM, create_model_for_hardware
@@ -13,9 +13,9 @@ from agentic import AgenticLayer
 from hardware.interface import HardwareInterface
 
 class AdaptiveBot:
-    def __init__(self, conf_threshold: float = -1.5):
+    def __init__(self, conf_threshold=-1.5):
         self.hw = detect_platform()
-        print(f"Detected hardware: {self.hw}")
+        print("Detected hardware: {}".format(self.hw))
         self.model = create_model_for_hardware(
             ram_mb=self.hw["ram_mb"],
             has_gpu=self.hw["has_gpu"],
@@ -31,7 +31,7 @@ class AdaptiveBot:
             print("Starting from random initialization.")
         self.model.eval()
         n_params = sum(p.numel() for p in self.model.parameters())
-        print(f"Model: {n_params/1e6:.2f}M params on {device}")
+        print("Model: {:.2f}M params on {}".format(n_params/1e6, device))
 
         self.grok = GrokClient()
         self.kb = KnowledgeBase()
@@ -47,16 +47,16 @@ class AdaptiveBot:
             hardware=self.hardware
         )
 
-    def encode(self, text: str) -> torch.Tensor:
+    def encode(self, text):
         b = list(text.encode("utf-8", errors="ignore"))[:self.model.max_seq]
         if not b:
             b = [0]
         return torch.tensor([b], dtype=torch.long, device=self.device)
 
-    def decode(self, ids: torch.Tensor) -> str:
+    def decode(self, ids):
         return bytes([i for i in ids[0].tolist() if 0 < i < 256]).decode("utf-8", errors="ignore")
 
-    def generate_with_confidence(self, prompt: str, max_new: int = 48) -> tuple:
+    def generate_with_confidence(self, prompt, max_new=48):
         idx = self.encode(prompt)
         with torch.no_grad():
             out = self.model.generate(idx, max_new_tokens=max_new, temperature=0.8, stop_tokens={0, 10})
@@ -66,22 +66,22 @@ class AdaptiveBot:
         text = self.decode(out)
         return text, conf
 
-    def answer(self, query: str, context: str = "") -> str:
+    def answer(self, query, context=""):
         full_prompt = (context + "\n" + query) if context else query
         response, conf = self.generate_with_confidence(full_prompt)
-        print(f"Local conf: {conf:.3f}")
+        print("Local conf: {:.3f}".format(conf))
         if conf < self.conf_threshold and self.grok.available():
-            print("Low confidence → querying Grok...")
+            print("Low confidence -> querying Grok...")
             grok_ans = self.grok.query(query)
             if grok_ans:
                 self.kb.add(query, grok_ans)
-                return f"[Learned] {grok_ans}"
+                return "[Learned] " + grok_ans
         return response
 
     def run_interactive(self):
         print("Adaptive open-weights self-improving agent ready.")
         print("Commands: train | improve | retrain <task> | agent <goal> | quit")
-        print(f"Knowledge examples: {len(self.kb.examples)}")
+        print("Knowledge examples: {}".format(len(self.kb.examples)))
         while True:
             try:
                 q = input("\nYou: ").strip()
@@ -105,7 +105,7 @@ class AdaptiveBot:
                         self.agentic.run(goal)
                     continue
                 ans = self.answer(q)
-                print(f"Bot: {ans}")
+                print("Bot: " + ans)
             except KeyboardInterrupt:
                 break
 
